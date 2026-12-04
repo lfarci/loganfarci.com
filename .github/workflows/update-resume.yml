@@ -1,0 +1,180 @@
+name: Update Hosted Resume
+
+on:
+  workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: "Optional successful lfarci/resume workflow run ID; defaults to the latest successful main run"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-hosted-resume
+  cancel-in-progress: false
+
+env:
+  AUTOMATION_BRANCH: auto/update-hosted-resume
+  PR_BASE_BRANCH: ${{ github.event.repository.default_branch }}
+
+jobs:
+  update:
+    name: Update hosted resume
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.PR_BASE_BRANCH }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select successful resume build
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_RUN_ID: ${{ inputs.resume_run_id }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$REQUESTED_RUN_ID" ]; then
+            run_id="$REQUESTED_RUN_ID"
+          else
+            run_id="$(
+              gh api \
+                --method GET \
+                -f branch=main \
+                -f status=completed \
+                -f per_page=20 \
+                repos/lfarci/resume/actions/workflows/build-resume.yml/runs \
+                --jq '[.workflow_runs[] | select(.conclusion == "success")][0].id // empty'
+            )"
+          fi
+
+          if [ -z "$run_id" ]; then
+            echo "::error::No successful resume build was found."
+            exit 1
+          fi
+
+          workflow_path="$(gh api "repos/lfarci/resume/actions/runs/$run_id" --jq '.path')"
+          conclusion="$(gh api "repos/lfarci/resume/actions/runs/$run_id" --jq '.conclusion')"
+
+          if [ "$workflow_path" != ".github/workflows/build-resume.yml" ] || [ "$conclusion" != "success" ]; then
+            echo "::error::Resume run $run_id is not a successful Build Resume workflow run."
+            exit 1
+          fi
+
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Using resume build run: $run_id" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download combined resume artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: resume-pdfs
+          github-token: ${{ github.token }}
+          repository: lfarci/resume
+          run-id: ${{ steps.source.outputs.run_id }}
+          path: ${{ runner.temp }}/resume
+
+      - name: Verify default resume PDF
+        run: |
+          set -euo pipefail
+
+          resume_pdf="$RUNNER_TEMP/resume/resume.pdf"
+          if [ ! -s "$resume_pdf" ]; then
+            echo "::error::The combined resume artifact does not contain resume.pdf."
+            exit 1
+          fi
+
+      - name: Prepare automation branch
+        run: |
+          set -euo pipefail
+
+          git fetch origin "+refs/heads/$AUTOMATION_BRANCH:refs/remotes/origin/$AUTOMATION_BRANCH" || true
+          git switch -C "$AUTOMATION_BRANCH" "origin/$PR_BASE_BRANCH"
+          cp "$RUNNER_TEMP/resume/resume.pdf" src/public/resume.pdf
+
+      - name: Check for resume changes
+        id: changes
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet -- src/public/resume.pdf; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Hosted resume is already current." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Hosted resume changed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit resume update
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/public/resume.pdf
+          git commit -m "chore: update hosted resume"
+
+      - name: Push automation branch
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          gh auth setup-git
+          git push --force-with-lease origin "$AUTOMATION_BRANCH"
+
+      - name: Create or update pull request
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ steps.source.outputs.run_id }}
+        run: |
+          set -euo pipefail
+
+          body_file="$(mktemp)"
+          cat > "$body_file" <<EOF
+          ## Summary
+
+          - updates \`src/public/resume.pdf\` from the validated default PDF in \`lfarci/resume\`
+          - leaves the Canadian PDFs in the source artifact for future website locale support
+
+          ## Source
+
+          Resume build: https://github.com/lfarci/resume/actions/runs/$SOURCE_RUN_ID
+
+          Generated by the hosted resume update workflow.
+          EOF
+
+          pr_number="$(
+            gh pr list \
+              --base "$PR_BASE_BRANCH" \
+              --head "$AUTOMATION_BRANCH" \
+              --state open \
+              --json number \
+              --jq '.[0].number // empty'
+          )"
+
+          if [ -n "$pr_number" ]; then
+            gh pr edit "$pr_number" \
+              --title "chore: update hosted resume" \
+              --body-file "$body_file"
+            echo "Updated hosted resume pull request #$pr_number." >> "$GITHUB_STEP_SUMMARY"
+          else
+            pr_url="$(
+              gh pr create \
+                --base "$PR_BASE_BRANCH" \
+                --head "$AUTOMATION_BRANCH" \
+                --title "chore: update hosted resume" \
+                --body-file "$body_file"
+            )"
+            echo "Created hosted resume pull request: $pr_url" >> "$GITHUB_STEP_SUMMARY"
+          fi
