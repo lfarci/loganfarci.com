@@ -1,5 +1,33 @@
 [
   {
+    "title": "FY27 GitHub Strategic Partner",
+    "issuer": "GitHub",
+    "date": "2026-12-01",
+    "image": {
+      "src": "/images/certifications/fy27-github-strategic-partner.avif",
+      "alt": "FY27 GitHub Strategic Partner badge",
+      "width": 128,
+      "height": 128
+    },
+    "url": "https://www.credly.com/badges/4c3d3847-3f41-469d-8ba4-642c42fdd06e/public_url",
+    "relevance": "Medium",
+    "order": 21
+  },
+  {
+    "title": "GitHub Actions Sales Credential",
+    "issuer": "GitHub",
+    "date": "2026-11-12",
+    "image": {
+      "src": "/images/certifications/github-actions-sales-credential.avif",
+      "alt": "GitHub Actions Sales Credential badge",
+      "width": 128,
+      "height": 128
+    },
+    "url": "https://www.credly.com/badges/9d73d4cf-22a9-485b-be53-d6c7c0099830/public_url",
+    "relevance": "Medium",
+    "order": 22
+  },
+  {
     "title": "Microsoft Pro Badge: GitHub Copilot - Proficient",
     "issuer": "Microsoft",
     "date": "2026-10-28",
@@ -233,7 +261,7 @@
       "width": 128,
       "height": 128
     },
-    "url": "https://www.credly.com/badges/3cfa4c4f-c20e-42d8-8514-05a4364cdba0/public_url",
+    "url": "https://www.credly.com/badges/14cfa7ad-9063-4707-91c8-4615c293da66/public_url",
     "relevance": "Low",
     "order": 3
   },
